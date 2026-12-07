@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Classroom Camera Unit</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f1115;
+      color: #e5e7eb;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #222630;
+      margin-bottom: 12px;
+    }
+    .title { font-size: 16px; font-weight: 600; color: #f3f4f6; }
+    .clock-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      background: #181c24;
+      border: 1px solid #2a303d;
+      padding: 4px 10px;
+      border-radius: 6px;
+      color: #fcd34d;
+    }
+    video {
+      width: 100%;
+      border-radius: 8px;
+      background: #000;
+      border: 1px solid #252a36;
+      display: block;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .metric-card {
+      background: #161920;
+      border: 1px solid #232834;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    .metric-label { color: #9ca3af; font-size: 11px; display: block; margin-bottom: 2px; }
+    .metric-val { font-weight: 600; color: #f9fafb; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    button {
+      flex: 1 1 30%;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px solid #2d3342;
+      background: #1b202b;
+      color: #f3f4f6;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .sliders {
+      background: #161920;
+      border: 1px solid #232834;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .slider-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 6px 0;
+    }
+    .slider-row input { width: 52%; }
+    .notice-bar {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: #161920;
+      border-left: 3px solid #3b82f6;
+      padding: 8px 10px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top-bar">
+      <div class="title">Classroom Camera Unit</div>
+      <div class="clock-pill" id="camTimer">Timer: --:--</div>
+    </div>
+
+    <video id="localVideo" autoplay playsinline muted></video>
+    <canvas id="motionCanvas" width="160" height="120" style="display:none;"></canvas>
+    <canvas id="snapCanvas" width="320" height="240" style="display:none;"></canvas>
+
+    <div class="metrics">
+      <div class="metric-card">
+        <span class="metric-label">Stream Status</span>
+        <span class="metric-val" id="status">Idle</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Room Brightness</span>
+        <span class="metric-val" id="lightStatus">--%</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Classroom Sound</span>
+        <span class="metric-val" id="soundLevelStatus">Off</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Audio Channel</span>
+        <span class="metric-val" id="voiceStatus">Ready</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="startBtn">Start Camera</button>
+      <button id="flipBtn">Flip Lens</button>
+      <button id="soundDetectBtn">Sound Watch</button>
+    </div>
+
+    <div class="sliders">
+      <div class="slider-row">
+        <span>Motion Threshold: <strong id="sensVal">130</strong></span>
+        <input type="range" id="sensRange" min="60" max="300" value="130" />
+      </div>
+      <div class="slider-row">
+        <span>Noise Threshold: <strong id="noiseVal">40</strong>%</span>
+        <input type="range" id="noiseRange" min="15" max="85" value="40" />
+      </div>
+    </div>
+
+    <div class="notice-bar" id="lastNoticeBox">Last Instructor Notice: None</div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    socket.emit('join-role', 'camera');
+
+    const localVideo = document.getElementById('localVideo');
+    const motionCanvas = document.getElementById('motionCanvas');
+    const mCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+    const snapCanvas = document.getElementById('snapCanvas');
+    const sCtx = snapCanvas.getContext('2d');
+
+    const statusEl = document.getElementById('status');
+    const lightStatusEl = document.getElementById('lightStatus');
+    const soundLevelStatusEl = document.getElementById('soundLevelStatus');
+    const voiceStatusEl = document.getElementById('voiceStatus');
+    const camTimerEl = document.getElementById('camTimer');
+    const lastNoticeBox = document.getElementById('lastNoticeBox');
+    const soundDetectBtn = document.getElementById('soundDetectBtn');
+
+    const sensRange = document.getElementById('sensRange');
+    const sensVal = document.getElementById('sensVal');
+    const noiseRange = document.getElementById('noiseRange');
+    const noiseVal = document.getElementById('noiseVal');
+
+    sensRange.addEventListener('input', () => { sensVal.textContent = sensRange.value; });
+    noiseRange.addEventListener('input', () => { noiseVal.textContent = noiseRange.value; });
+
+    let stream = null;
+    let facingMode = 'environment';
+    let pc = null;
+    let prevFrame = null;
+    let lastMotionTime = 0;
+
+    let streamStatusText = 'Idle';
+    let currentBrightness = 0;
+    let currentSoundLevel = 0;
+    let soundWatchActive = false;
+
+    let micStream = null;
+    let audioCtx = null;
+    let analyser = null;
+    let soundInterval = null;
+    let lastNoiseTime = 0;
+    let speakerCtx = null;
+
+    const rtcConfig = { iceServers: [] };
+
+    function pushTelemetry() {
+      socket.emit('camera-telemetry', {
+        streamStatus: streamStatusText,
+        brightness: currentBrightness,
+        soundLevel: currentSoundLevel,
+        soundWatchActive
+      });
+    }
+
+    setInterval(pushTelemetry, 600);
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    socket.on('exam-timer-sync', (data) => {
+      if (!data) return;
+      if (data.status === 'ended') {
+        camTimerEl.textContent = "Timer: 00:00 (Ended)";
+      } else {
+        camTimerEl.textContent = `Timer: ${formatTime(data.remainingSec)}`;
+      }
+    });
+
+    async function startCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      localVideo.srcObject = stream;
+      prevFrame = null;
+      streamStatusText = facingMode === 'environment' ? 'Rear Camera Active' : 'Front Camera Active';
+      statusEl.textContent = streamStatusText;
+      pushTelemetry();
+      await setupPeerConnection();
+    }
+
+    async function startSoundMonitor() {
+      if (soundWatchActive) return;
+      try {
+        if (!micStream) {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+            video: false
+          });
+        }
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        soundWatchActive = true;
+        soundDetectBtn.textContent = 'Sound Watch: ON';
+        soundLevelStatusEl.textContent = 'Listening...';
+        pushTelemetry();
+
+        clearInterval(soundInterval);
+        soundInterval = setInterval(() => {
+          if (!soundWatchActive) return;
+          analyser.getByteTimeDomainData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const v = (dataArray[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / dataArray.length);
+          currentSoundLevel = Math.min(100, Math.round(rms * 260));
+          soundLevelStatusEl.textContent = `${currentSoundLevel}%`;
+
+          const threshold = Number(noiseRange.value);
+          const now = Date.now();
+          if (currentSoundLevel > threshold && now - lastNoiseTime > 3000) {
+            lastNoiseTime = now;
+            socket.emit('noise-detected', {
+              time: new Date().toLocaleTimeString(),
+              level: currentSoundLevel,
+              brightness: currentBrightness
+            });
+          }
+        }, 250);
+      } catch (err) {
+        soundWatchActive = false;
+        soundLevelStatusEl.textContent = 'Mic Blocked';
+        pushTelemetry();
+      }
+    }
+
+    function stopSoundMonitor() {
+      soundWatchActive = false;
+      currentSoundLevel = 0;
+      clearInterval(soundInterval);
+      soundInterval = null;
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      soundDetectBtn.textContent = 'Sound Watch';
+      soundLevelStatusEl.textContent = 'Off';
+      pushTelemetry();
+    }
+
+    socket.on('toggle-sound-watch', (enabled) => {
+      if (enabled) {
+        startSoundMonitor();
+      } else {
+        stopSoundMonitor();
+      }
+    });
+
+    async function setupPeerConnection() {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection(rtcConfig);
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          socket.emit('ice-candidate', { targetRole: 'viewer', candidate: e.candidate });
+        }
+      };
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-offer', offer);
+    }
+
+    socket.on('webrtc-answer', async (answer) => {
+      if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
+    });
+
+    socket.on('ice-candidate', async (candidate) => {
+      if (pc && candidate) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (err) {}
+      }
+    });
+
+    socket.on('switch-camera', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      if (stream) startCamera();
+    });
+
+    socket.on('instructor-audio', async (payload) => {
+      if (!payload || !payload.samples) return;
+      try {
+        if (!speakerCtx) {
+          speakerCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (speakerCtx.state === 'suspended') await speakerCtx.resume();
+
+        const int16 = new Int16Array(payload.samples);
+        const sampleRate = payload.sampleRate || 16000;
+        const audioBuffer = speakerCtx.createBuffer(1, int16.length, sampleRate);
+        const channelData = audioBuffer.getChannelData(0);
+        for (let i = 0; i < int16.length; i++) {
+          channelData[i] = int16[i] / 0x8000;
+        }
+        const src = speakerCtx.createBufferSource();
+        src.buffer = audioBuffer;
+        src.connect(speakerCtx.destination);
+        voiceStatusEl.textContent = 'Playing Voice...';
+        src.onended = () => { voiceStatusEl.textContent = 'Ready'; };
+        src.start();
+      } catch (e) {
+        voiceStatusEl.textContent = 'Audio Error';
+      }
+    });
+
+    socket.on('quick-voice', (msgText) => {
+      if (!msgText) return;
+      lastNoticeBox.textContent = `Last Instructor Notice: "${msgText}"`;
+      voiceStatusEl.textContent = 'Speaking Notice...';
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(msgText);
+        utter.rate = 0.95;
+        utter.onend = () => { voiceStatusEl.textContent = 'Ready'; };
+        window.speechSynthesis.speak(utter);
+      }
+    });
+
+    function captureSnapshot() {
+      sCtx.drawImage(localVideo, 0, 0, snapCanvas.width, snapCanvas.height);
+      return snapCanvas.toDataURL('image/jpeg', 0.65);
+    }
+
+    setInterval(() => {
+      if (!stream || localVideo.readyState < 2) return;
+
+      const mw = motionCanvas.width;
+      const mh = motionCanvas.height;
+      mCtx.drawImage(localVideo, 0, 0, mw, mh);
+      const frame = mCtx.getImageData(0, 0, mw, mh).data;
+
+      let lumSum = 0;
+      let lumCount = 0;
+      for (let i = 0; i < frame.length; i += 16) {
+        lumSum += 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2];
+        lumCount++;
+      }
+      currentBrightness = Math.min(100, Math.round(((lumSum / lumCount) / 255) * 100));
+      lightStatusEl.textContent = `${currentBrightness}%`;
+
+      if (prevFrame) {
+        let diffPixels = 0;
+        let minX = mw, minY = mh, maxX = 0, maxY = 0;
+
+        for (let y = 0; y < mh; y += 2) {
+          for (let x = 0; x < mw; x += 2) {
+            const idx = (y * mw + x) * 4;
+            const delta = Math.abs(frame[idx] - prevFrame[idx]) +
+                          Math.abs(frame[idx + 1] - prevFrame[idx + 1]) +
+                          Math.abs(frame[idx + 2] - prevFrame[idx + 2]);
+            if (delta > 75) {
+              diffPixels++;
+              if (x < minX) minX = x;
+              if (y < minY) minY = y;
+              if (x > maxX) maxX = x;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        const threshold = Number(sensRange.value);
+        const now = Date.now();
+
+        if (diffPixels > threshold && maxX > minX && maxY > minY && now - lastMotionTime > 2000) {
+          lastMotionTime = now;
+          const timeStr = new Date().toLocaleTimeString();
+          const snapshot = captureSnapshot();
+          socket.emit('motion-detected', {
+            time: timeStr,
+            score: diffPixels,
+            brightness: currentBrightness,
+            box: { minX, minY, maxX, maxY, refW: mw, refH: mh },
+            snapshot
+          });
+        }
+      }
+      prevFrame = new Uint8ClampedArray(frame);
+    }, 250);
+
+    document.getElementById('startBtn').addEventListener('click', startCamera);
+    soundDetectBtn.addEventListener('click', () => {
+      if (soundWatchActive) stopSoundMonitor();
+      else startSoundMonitor();
+    });
+    document.getElementById('flipBtn').addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      if (stream) startCamera();
+    });
+  </script>
+</body>
+</html>
