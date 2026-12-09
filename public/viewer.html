@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invigilation Console</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f1115;
+      color: #e5e7eb;
+      min-height: 100vh;
+    }
+    .layout {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .header {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #222630;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .sub-tag {
+      font-size: 12px;
+      color: #9ca3af;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      background: #000;
+      border: 1px solid #252a36;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    video {
+      width: 100%;
+      display: block;
+      background: #000;
+    }
+    #viewerOverlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .tele-card {
+      background: #161920;
+      border: 1px solid #232834;
+      border-radius: 7px;
+      padding: 8px 10px;
+    }
+    .tele-label {
+      display: block;
+      font-size: 11px;
+      color: #9ca3af;
+      margin-bottom: 2px;
+    }
+    .tele-val {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f9fafb;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .alert-strip {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 7px;
+      background: #3b1216;
+      border: 1px solid #991b1b;
+      color: #fecaca;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .movable-card {
+      position: relative;
+      background: #161920;
+      border: 1px solid #252a36;
+      border-radius: 8px;
+      overflow: hidden;
+      z-index: 10;
+    }
+    .drag-handle {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      background: #1c202a;
+      border-bottom: 1px solid #272d3b;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      font-size: 13px;
+      font-weight: 600;
+      color: #d1d5db;
+    }
+    .drag-handle:active { cursor: grabbing; }
+    .drag-hint {
+      font-size: 11px;
+      font-weight: 400;
+      color: #6b7280;
+    }
+    .card-body { padding: 12px; }
+    .timer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #101318;
+      border: 1px solid #212632;
+      border-radius: 7px;
+      margin-bottom: 10px;
+    }
+    .timer-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 22px;
+      font-weight: 700;
+      color: #fcd34d;
+    }
+    .timer-num.warn { color: #f87171; }
+    .inline-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    input[type="number"], input[type="text"] {
+      background: #101318;
+      border: 1px solid #2d3342;
+      color: #f3f4f6;
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 13px;
+    }
+    input[type="number"] { width: 64px; text-align: center; }
+    input[type="text"] { flex: 1; }
+    button {
+      padding: 8px 11px;
+      border-radius: 6px;
+      border: 1px solid #2d3342;
+      background: #1d222e;
+      color: #e5e7eb;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover { background: #252b3a; }
+    button.btn-blue { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button.btn-blue:hover { background: #1d4ed8; }
+    button.btn-active { background: #15803d; border-color: #16a34a; color: #fff; }
+    .btn-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .notice-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .talk-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #222630;
+    }
+    .talk-btn.recording { background: #dc2626; border-color: #ef4444; color: #fff; }
+    .status-note { font-size: 11px; color: #9ca3af; }
+    .log-section {
+      grid-column: 1 / -1;
+      background: #161920;
+      border: 1px solid #252a36;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .log-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .log-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li {
+      background: #11141a;
+      border: 1px solid #202530;
+      border-radius: 7px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #222836;
+      color: #d1d5db;
+      margin-right: 6px;
+    }
+    li img {
+      display: block;
+      margin-top: 8px;
+      max-width: 220px;
+      width: 100%;
+      border-radius: 5px;
+      border: 1px solid #282e3d;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="header">
+      <h1>Classroom Invigilation Console</h1>
+      <span class="sub-tag" id="connTag">192.168.1.5:3000</span>
+    </div>
+
+    <!-- Left Column: Live Video + Camera Telemetry -->
+    <div>
+      <div class="stage-wrap">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <canvas id="viewerOverlay"></canvas>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="tele-card">
+          <span class="tele-label">Classroom Sound</span>
+          <span class="tele-val" id="viewerSoundPct">Off</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Room Brightness</span>
+          <span class="tele-val" id="viewerBrightnessPct">--%</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Camera Unit</span>
+          <span class="tele-val" id="viewerCamStatus">Idle</span>
+        </div>
+      </div>
+
+      <div class="alert-strip" id="alertBanner">Alert</div>
+    </div>
+
+    <!-- Right Column: Movable Control & Timer Card -->
+    <div class="movable-card" id="movablePanel">
+      <div class="drag-handle" id="dragHandle">
+        <span>Exam Timer & Controls</span>
+        <span class="drag-hint">Drag to move</span>
+      </div>
+      <div class="card-body">
+        <div class="timer-row">
+          <div class="timer-num" id="timerDisplay">00:00</div>
+          <div class="inline-controls">
+            <input type="number" id="minutesInput" min="1" max="300" value="45" />
+            <span class="status-note">min</span>
+            <button class="btn-blue" id="startTimerBtn">Start</button>
+            <button id="stopTimerBtn">Stop</button>
+          </div>
+        </div>
+
+        <div class="btn-grid">
+          <button id="flipRemoteBtn">Switch Camera</button>
+          <button id="remoteSoundWatchBtn">Sound Watch: OFF</button>
+          <button id="soundToggleBtn">Beep: ON</button>
+          <button id="clearBtn">Clear Log</button>
+          <button class="btn-blue" id="exportBtn">Export Full CSV</button>
+        </div>
+
+        <div class="presets">
+          <button class="preset-btn" data-msg="Please keep quiet, exam is in progress.">Quiet Notice</button>
+          <button class="preset-btn" data-msg="Keep your eyes on your own paper.">Focus Notice</button>
+          <button class="preset-btn" data-msg="Twenty minutes remaining.">20m Warning</button>
+          <button class="preset-btn" data-msg="Time is up, please stop writing.">Time Up</button>
+        </div>
+
+        <div class="notice-row">
+          <input type="text" id="customNoticeInput" placeholder="Custom announcement text..." />
+          <button class="btn-blue" id="sendCustomNoticeBtn">Speak</button>
+        </div>
+
+        <div class="talk-row">
+          <button id="talkBtn" class="talk-btn">Hold to Speak (16k)</button>
+          <span class="status-note" id="micHint">Ready</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-Width Activity Log -->
+    <div class="log-section">
+      <div class="log-head">
+        <h2>Activity Log</h2>
+        <span class="status-note" id="logCount">0 records</span>
+      </div>
+      <ul id="historyList"></ul>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    socket.emit('join-role', 'viewer');
+
+    const remoteVideo = document.getElementById('remoteVideo');
+    const viewerOverlay = document.getElementById('viewerOverlay');
+    const vCtx = viewerOverlay.getContext('2d');
+    const historyList = document.getElementById('historyList');
+    const logCount = document.getElementById('logCount');
+    const alertBanner = document.getElementById('alertBanner');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const remoteSoundWatchBtn = document.getElementById('remoteSoundWatchBtn');
+    const timerDisplay = document.getElementById('timerDisplay');
+    const minutesInput = document.getElementById('minutesInput');
+    const customNoticeInput = document.getElementById('customNoticeInput');
+    const talkBtn = document.getElementById('talkBtn');
+    const micHint = document.getElementById('micHint');
+
+    const viewerSoundPct = document.getElementById('viewerSoundPct');
+    const viewerBrightnessPct = document.getElementById('viewerBrightnessPct');
+    const viewerCamStatus = document.getElementById('viewerCamStatus');
+
+    let remoteSoundWatchState = false;
+
+    // Movable panel drag logic
+    const movablePanel = document.getElementById('movablePanel');
+    const dragHandle = document.getElementById('dragHandle');
+    let isDragging = false;
+    let startX = 0, startY = 0;
+    let offsetX = 0, offsetY = 0;
+
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if (e.target.tagName === 'BUTTON') return;
+      isDragging = true;
+      startX = e.clientX - offsetX;
+      startY = e.clientY - offsetY;
+      dragHandle.setPointerCapture(e.pointerId);
+    });
+
+    dragHandle.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      offsetX = e.clientX - startX;
+      offsetY = e.clientY - startY;
+      movablePanel.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+    });
+
+    dragHandle.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    socket.on('camera-telemetry', (t) => {
+      if (!t) return;
+      if (t.streamStatus) viewerCamStatus.textContent = t.streamStatus;
+      if (typeof t.brightness === 'number') viewerBrightnessPct.textContent = `${t.brightness}%`;
+
+      if (typeof t.soundWatchActive === 'boolean') {
+        remoteSoundWatchState = t.soundWatchActive;
+        remoteSoundWatchBtn.textContent = `Sound Watch: ${remoteSoundWatchState ? 'ON' : 'OFF'}`;
+        remoteSoundWatchBtn.classList.toggle('btn-active', remoteSoundWatchState);
+      }
+
+      if (!remoteSoundWatchState) {
+        viewerSoundPct.textContent = 'Off';
+      } else {
+        viewerSoundPct.textContent = `${t.soundLevel ?? 0}%`;
+      }
+    });
+
+    remoteSoundWatchBtn.addEventListener('click', () => {
+      const nextState = !remoteSoundWatchState;
+      socket.emit('toggle-sound-watch', nextState);
+    });
+
+    let pc = null;
+    let alarmEnabled = true;
+    let audioCtx = null;
+    let logs = [];
+    let boxTimer = null;
+
+    let timerInterval = null;
+    let remainingSec = 0;
+    let warned20Min = false;
+
+    let micStream = null;
+    let micAudioCtx = null;
+    let micSource = null;
+    let micProcessor = null;
+    let pcmChunks = [];
+    let isTalking = false;
+
+    const rtcConfig = { iceServers: [] };
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function showBanner(text, duration = 2500) {
+      alertBanner.textContent = text;
+      alertBanner.style.display = 'block';
+      clearTimeout(window._alertTimer);
+      window._alertTimer = setTimeout(() => {
+        alertBanner.style.display = 'none';
+      }, duration);
+    }
+
+    function recordEvent({ time, type, motionScore = '', soundLevel = '', brightness = '', noticeOrDetail = '', captured = false, snapshot = '' }) {
+      logs.unshift({
+        time,
+        type,
+        motionScore,
+        soundLevel,
+        brightness,
+        noticeOrDetail,
+        captured: captured ? 'Yes' : 'No'
+      });
+      if (logs.length > 200) logs.pop();
+      logCount.textContent = `${logs.length} records`;
+
+      const parts = [];
+      if (motionScore !== '') parts.push(`Motion: ${motionScore}`);
+      if (soundLevel !== '') parts.push(`Sound: ${soundLevel}%`);
+      if (brightness !== '') parts.push(`Light: ${brightness}%`);
+      if (noticeOrDetail) parts.push(noticeOrDetail);
+
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="badge">${type}</span><strong>${time}</strong> — ${parts.join(' | ')}`;
+      if (snapshot) {
+        const img = document.createElement('img');
+        img.src = snapshot;
+        img.alt = 'Capture';
+        li.appendChild(img);
+      }
+      historyList.prepend(li);
+      while (historyList.children.length > 30) {
+        historyList.removeChild(historyList.lastChild);
+      }
+    }
+
+    function startExamTimer() {
+      const mins = Number(minutesInput.value);
+      if (!mins || mins < 1) return;
+      clearInterval(timerInterval);
+      remainingSec = mins * 60;
+      warned20Min = false;
+      timerDisplay.classList.remove('warn');
+      timerDisplay.textContent = formatTime(remainingSec);
+      socket.emit('exam-timer-sync', { remainingSec, status: 'running' });
+
+      recordEvent({
+        time: new Date().toLocaleTimeString(),
+        type: 'TIMER',
+        noticeOrDetail: `Exam timer started (${mins} min)`
+      });
+
+      timerInterval = setInterval(() => {
+        remainingSec--;
+        timerDisplay.textContent = formatTime(remainingSec);
+        socket.emit('exam-timer-sync', { remainingSec, status: 'running' });
+
+        if (!warned20Min && remainingSec <= 1200 && remainingSec > 0) {
+          warned20Min = true;
+          timerDisplay.classList.add('warn');
+          playBeepPattern();
+          showBanner('20 Minutes Remaining in Exam!', 4000);
+          socket.emit('quick-voice', 'Attention: twenty minutes remaining.');
+          recordEvent({
+            time: new Date().toLocaleTimeString(),
+            type: 'TIMER_20M',
+            noticeOrDetail: '20 minutes remaining alert & voice notice'
+          });
+        }
+
+        if (remainingSec <= 0) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          timerDisplay.textContent = '00:00';
+          timerDisplay.classList.add('warn');
+          playBeepPattern();
+          showBanner("Exam Time's Up!", 5000);
+          socket.emit('exam-timer-sync', { remainingSec: 0, status: 'ended' });
+          socket.emit('quick-voice', 'Time is up. Please stop writing.');
+          recordEvent({
+            time: new Date().toLocaleTimeString(),
+            type: 'TIMER_END',
+            noticeOrDetail: "Exam time's up"
+          });
+        }
+      }, 1000);
+    }
+
+    function stopExamTimer() {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      socket.emit('exam-timer-sync', { remainingSec, status: 'stopped' });
+    }
+
+    document.getElementById('startTimerBtn').addEventListener('click', startExamTimer);
+    document.getElementById('stopTimerBtn').addEventListener('click', stopExamTimer);
+
+    function syncOverlay() {
+      viewerOverlay.width = remoteVideo.videoWidth || 640;
+      viewerOverlay.height = remoteVideo.videoHeight || 480;
+    }
+    remoteVideo.addEventListener('loadedmetadata', syncOverlay);
+
+    function drawWhiteRectOnViewer(box) {
+      if (!box) return;
+      if (!viewerOverlay.width && remoteVideo.videoWidth) syncOverlay();
+      if (!viewerOverlay.width) {
+        viewerOverlay.width = 640;
+        viewerOverlay.height = 480;
+      }
+      vCtx.clearRect(0, 0, viewerOverlay.width, viewerOverlay.height);
+      const scaleX = viewerOverlay.width / (box.refW || 160);
+      const scaleY = viewerOverlay.height / (box.refH || 120);
+      const x = box.minX * scaleX;
+      const y = box.minY * scaleY;
+      const w = Math.max(24, (box.maxX - box.minX) * scaleX);
+      const h = Math.max(24, (box.maxY - box.minY) * scaleY);
+
+      vCtx.strokeStyle = '#ffffff';
+      vCtx.lineWidth = 3;
+      vCtx.strokeRect(x, y, w, h);
+
+      clearTimeout(boxTimer);
+      boxTimer = setTimeout(() => {
+        vCtx.clearRect(0, 0, viewerOverlay.width, viewerOverlay.height);
+      }, 1400);
+    }
+
+    function playBeepPattern() {
+      if (!alarmEnabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        [0, 0.22].forEach((offset) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1050, audioCtx.currentTime + offset);
+          gain.gain.setValueAtTime(0.25, audioCtx.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + offset + 0.14);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(audioCtx.currentTime + offset);
+          osc.stop(audioCtx.currentTime + offset + 0.15);
+        });
+      } catch (e) {}
+    }
+
+    function sendNoticeText(msg) {
+      if (!msg) return;
+      socket.emit('quick-voice', msg);
+      recordEvent({
+        time: new Date().toLocaleTimeString(),
+        type: 'NOTICE',
+        noticeOrDetail: `Spoken notice: "${msg}"`
+      });
+    }
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sendNoticeText(btn.getAttribute('data-msg'));
+      });
+    });
+
+    document.getElementById('sendCustomNoticeBtn').addEventListener('click', () => {
+      const msg = customNoticeInput.value.trim();
+      if (!msg) return;
+      sendNoticeText(msg);
+      customNoticeInput.value = '';
+    });
+
+    function downsampleTo16k(float32Arr, inSampleRate) {
+      const targetRate = 16000;
+      if (inSampleRate <= targetRate) return float32Arr;
+      const ratio = inSampleRate / targetRate;
+      const outLen = Math.floor(float32Arr.length / ratio);
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        out[i] = float32Arr[Math.floor(i * ratio)];
+      }
+      return out;
+    }
+
+    async function startTalking() {
+      if (isTalking) return;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        });
+        micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (micAudioCtx.state === 'suspended') await micAudioCtx.resume();
+
+        micSource = micAudioCtx.createMediaStreamSource(micStream);
+        micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
+        pcmChunks = [];
+
+        micProcessor.onaudioprocess = (e) => {
+          if (!isTalking) return;
+          pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        };
+
+        micSource.connect(micProcessor);
+        micProcessor.connect(micAudioCtx.destination);
+
+        isTalking = true;
+        talkBtn.classList.add('recording');
+        talkBtn.textContent = 'Recording...';
+        micHint.textContent = 'Release to send';
+      } catch (err) {
+        micHint.textContent = 'Mic blocked';
+      }
+    }
+
+    function stopTalking() {
+      if (!isTalking) return;
+      isTalking = false;
+      talkBtn.classList.remove('recording');
+      talkBtn.textContent = 'Hold to Speak (16k)';
+
+      try {
+        if (micProcessor) micProcessor.disconnect();
+        if (micSource) micSource.disconnect();
+        if (micStream) micStream.getTracks().forEach(t => t.stop());
+      } catch (e) {}
+
+      const inRate = micAudioCtx ? micAudioCtx.sampleRate : 44100;
+      if (micAudioCtx) {
+        micAudioCtx.close().catch(() => {});
+        micAudioCtx = null;
+      }
+
+      const totalLen = pcmChunks.reduce((acc, arr) => acc + arr.length, 0);
+      if (totalLen < 1000) {
+        micHint.textContent = 'Too short';
+        return;
+      }
+
+      const merged = new Float32Array(totalLen);
+      let offset = 0;
+      for (const arr of pcmChunks) {
+        merged.set(arr, offset);
+        offset += arr.length;
+      }
+
+      const downsampled = downsampleTo16k(merged, inRate);
+      const int16 = new Int16Array(downsampled.length);
+      for (let i = 0; i < downsampled.length; i++) {
+        const s = Math.max(-1, Math.min(1, downsampled[i]));
+        int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+
+      const durSec = (downsampled.length / 16000).toFixed(1);
+      socket.emit('instructor-audio', { sampleRate: 16000, samples: int16.buffer });
+      micHint.textContent = `Sent (${durSec}s)`;
+
+      recordEvent({
+        time: new Date().toLocaleTimeString(),
+        type: 'VOICE',
+        noticeOrDetail: `Instructor live voice clip (${durSec}s)`
+      });
+    }
+
+    talkBtn.addEventListener('pointerdown', startTalking);
+    window.addEventListener('pointerup', stopTalking);
+    window.addEventListener('pointercancel', stopTalking);
+
+    socket.on('webrtc-offer', async (offer) => {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection(rtcConfig);
+      pc.ontrack = (event) => { remoteVideo.srcObject = event.streams[0]; };
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          socket.emit('ice-candidate', { targetRole: 'camera', candidate: e.candidate });
+        }
+      };
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit('webrtc-answer', answer);
+    });
+
+    socket.on('ice-candidate', async (candidate) => {
+      if (pc && candidate) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (err) {}
+      }
+    });
+
+    document.getElementById('flipRemoteBtn').addEventListener('click', () => {
+      socket.emit('switch-camera');
+    });
+
+    soundToggleBtn.addEventListener('click', () => {
+      alarmEnabled = !alarmEnabled;
+      soundToggleBtn.textContent = `Beep: ${alarmEnabled ? 'ON' : 'OFF'}`;
+      if (alarmEnabled) playBeepPattern();
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      historyList.innerHTML = '';
+      logs = [];
+      logCount.textContent = '0 records';
+      vCtx.clearRect(0, 0, viewerOverlay.width, viewerOverlay.height);
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      if (logs.length === 0) return;
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        'Time,EventType,MotionScore,SoundLevelPct,BrightnessPct,NoticeOrDetails,SnapshotCaptured'
+      ];
+      logs.forEach(item => {
+        rows.push([
+          esc(item.time),
+          esc(item.type),
+          esc(item.motionScore),
+          esc(item.soundLevel),
+          esc(item.brightness),
+          esc(item.noticeOrDetail),
+          esc(item.captured)
+        ].join(','));
+      });
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `classroom-full-report-${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    socket.on('motion-detected', (data) => {
+      drawWhiteRectOnViewer(data.box);
+      recordEvent({
+        time: data.time,
+        type: 'MOTION',
+        motionScore: data.score,
+        brightness: data.brightness,
+        noticeOrDetail: 'Movement region tracked',
+        captured: Boolean(data.snapshot),
+        snapshot: data.snapshot
+      });
+      playBeepPattern();
+      showBanner('Movement Detected in Classroom', 2000);
+    });
+
+    socket.on('noise-detected', (data) => {
+      recordEvent({
+        time: data.time,
+        type: 'SOUND',
+        soundLevel: data.level,
+        brightness: data.brightness ?? '',
+        noticeOrDetail: 'High classroom noise level'
+      });
+      playBeepPattern();
+      showBanner(`Classroom Noise Alert (${data.level}%)`, 2500);
+    });
+  </script>
+</body>
+</html>
