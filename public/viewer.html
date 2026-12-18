@@ -236,8 +236,8 @@
       align-items: center;
     }
     .qr-box {
-      width: 116px;
-      height: 116px;
+      width: 124px;
+      height: 124px;
       background: #ffffff;
       border-radius: 6px;
       padding: 6px;
@@ -245,6 +245,12 @@
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+    .qr-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
     .qr-meta { min-width: 0; flex: 1; }
     .qr-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
@@ -378,7 +384,7 @@
     <!-- Quick Join QR Codes -->
     <div class="qr-section">
       <div class="qr-head">
-        <h2>Quick Join QR Codes (Offline SVG)</h2>
+        <h2>Quick Join QR Codes</h2>
         <div class="inline-controls">
           <span class="status-note" id="qrStatus">Detecting LAN IP...</span>
           <button id="refreshQrBtn">Refresh IP</button>
@@ -386,7 +392,9 @@
       </div>
       <div class="qr-grid">
         <div class="qr-card">
-          <div class="qr-box" id="qrCameraBox" aria-label="Camera QR Code"></div>
+          <div class="qr-box">
+            <img id="qrCameraImg" alt="Camera QR Code" />
+          </div>
           <div class="qr-meta">
             <div class="qr-title">Camera Unit (Phone)</div>
             <div class="qr-url" id="urlCameraText">Loading...</div>
@@ -396,7 +404,9 @@
           </div>
         </div>
         <div class="qr-card">
-          <div class="qr-box" id="qrViewerBox" aria-label="Viewer QR Code"></div>
+          <div class="qr-box">
+            <img id="qrViewerImg" alt="Viewer QR Code" />
+          </div>
           <div class="qr-meta">
             <div class="qr-title">Viewer Console (PC / Tablet)</div>
             <div class="qr-url" id="urlViewerText">Loading...</div>
@@ -420,226 +430,10 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    // Minimal offline QR encoder (Byte mode, Version 1-6, ECC Level L)
-    const OfflineQR = (() => {
-      const EXP = new Uint8Array(256);
-      const LOG = new Uint8Array(256);
-      let x = 1;
-      for (let i = 0; i < 255; i++) {
-        EXP[i] = x;
-        LOG[x] = i;
-        x <<= 1;
-        if (x & 0x100) x ^= 0x11d;
-      }
-      for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
-
-      function gfMul(a, b) {
-        return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]];
-      }
-      function rsGenerator(ecLen) {
-        let poly = [1];
-        for (let i = 0; i < ecLen; i++) {
-          const next = new Array(poly.length + 1).fill(0);
-          const root = EXP[i];
-          for (let j = 0; j < poly.length; j++) {
-            next[j] ^= poly[j];
-            next[j + 1] ^= gfMul(poly[j], root);
-          }
-          poly = next;
-        }
-        return poly;
-      }
-      function rsEncode(data, ecLen) {
-        const gen = rsGenerator(ecLen);
-        const ecc = new Array(ecLen).fill(0);
-        for (const byte of data) {
-          const factor = byte ^ ecc[0];
-          ecc.shift();
-          ecc.push(0);
-          for (let i = 0; i < ecLen; i++) ecc[i] ^= gfMul(gen[i], factor);
-        }
-        return ecc;
-      }
-
-      const SPECS = [
-        null,
-        { size: 21, total: 26, ec: 7, cap: 17 },
-        { size: 25, total: 44, ec: 10, cap: 32 },
-        { size: 29, total: 70, ec: 15, cap: 53 },
-        { size: 33, total: 100, ec: 20, cap: 78 },
-        { size: 37, total: 134, ec: 26, cap: 106 },
-        { size: 41, total: 172, ec: 18, cap: 134, blocks: 2 }
-      ];
-
-      function pickSpec(len) {
-        for (let v = 1; v < SPECS.length; v++) {
-          if (len <= SPECS[v].cap) return { version: v, ...SPECS[v] };
-        }
-        return null;
-      }
-
-      function buildMatrix(text) {
-        const bytes = new TextEncoder().encode(text);
-        const spec = pickSpec(bytes.length);
-        if (!spec) return null;
-
-        const bits = [];
-        const pushBits = (val, len) => {
-          for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
-        };
-        pushBits(0b0100, 4);
-        pushBits(bytes.length, 8);
-        for (const b of bytes) pushBits(b, 8);
-
-        const dataCodewords = spec.total - spec.ec;
-        const maxBits = dataCodewords * 8;
-        pushBits(0, Math.min(4, maxBits - bits.length));
-        while (bits.length % 8 !== 0 && bits.length < maxBits) bits.push(0);
-
-        const cw = [];
-        for (let i = 0; i < bits.length; i += 8) {
-          let v = 0;
-          for (let j = 0; j < 8; j++) v = (v << 1) | (bits[i + j] || 0);
-          cw.push(v);
-        }
-        const pads = [0xec, 0x11];
-        let p = 0;
-        while (cw.length < dataCodewords) cw.push(pads[(p++) % 2]);
-
-        let codewords;
-        if (spec.blocks === 2) {
-          const half = Math.floor(dataCodewords / 2);
-          const d1 = cw.slice(0, half);
-          const d2 = cw.slice(half);
-          const e1 = rsEncode(d1, spec.ec);
-          const e2 = rsEncode(d2, spec.ec);
-          codewords = [];
-          for (let i = 0; i < Math.max(d1.length, d2.length); i++) {
-            if (i < d1.length) codewords.push(d1[i]);
-            if (i < d2.length) codewords.push(d2[i]);
-          }
-          for (let i = 0; i < spec.ec; i++) {
-            codewords.push(e1[i]);
-            codewords.push(e2[i]);
-          }
-        } else {
-          codewords = cw.concat(rsEncode(cw, spec.ec));
-        }
-
-        const n = spec.size;
-        const grid = Array.from({ length: n }, () => Array(n).fill(null));
-        const reserved = Array.from({ length: n }, () => Array(n).fill(false));
-
-        const placeFinder = (r0, c0) => {
-          for (let r = -1; r <= 7; r++) {
-            for (let c = -1; c <= 7; c++) {
-              const r = r0 + r, c = c0 + c; // replaced below
-            }
-          }
-        };
-        const drawFinder = (r0, c0) => {
-          for (let dr = -1; dr <= 7; dr++) {
-            for (let dc = -1; dc <= 7; dc++) {
-              const r = r0 + dr, c = c0 + dc;
-              if (r < 0 || c < 0 || r >= n || c >= n) continue;
-              const inBox = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
-              const border = dr === 0 || dr === 6 || dc === 0 || dc === 6;
-              const center = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
-              grid[r][c] = inBox && (border || center) ? 1 : 0;
-              reserved[r][c] = true;
-            }
-          }
-        };
-        drawFinder(0, 0);
-        drawFinder(0, n - 7);
-        drawFinder(n - 7, 0);
-
-        for (let i = 8; i < n - 8; i++) {
-          const val = (i % 2 === 0) ? 1 : 0;
-          if (!reserved[6][i]) { grid[6][i] = val; reserved[6][i] = true; }
-          if (!reserved[i][6]) { grid[i][6] = val; reserved[i][6] = true; }
-        }
-        if (spec.version >= 2) {
-          const ap = n - 7;
-          for (let dr = -2; dr <= 2; dr++) {
-            for (let dc = -2; dc <= 2; dc++) {
-              const r = ap + dr, c = ap + dc;
-              const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
-              grid[r][c] = dark ? 1 : 0;
-              reserved[r][c] = true;
-            }
-          }
-        }
-        grid[n - 8][8] = 1;
-        reserved[n - 8][8] = true;
-
-        for (let i = 0; i < 9; i++) {
-          if (i < n) { reserved[8][i] = true; reserved[i][8] = true; }
-          if (n - 1 - i >= 0) reserved[8][n - 1 - i] = true;
-          if (n - 7 + i < n && i < 7) reserved[n - 7 + i][8] = true;
-        }
-
-        const bitStream = [];
-        for (const w of codewords) {
-          for (let i = 7; i >= 0; i--) bitStream.push((w >> i) & 1);
-        }
-
-        let bitIdx = 0;
-        let dir = -1;
-        for (let col = n - 1; col > 0; col -= 2) {
-          if (col === 6) col = 5;
-          for (let row = (dir === -1 ? n - 1 : 0); row >= 0 && row < n; row += dir) {
-            for (let cOffset = 0; cOffset < 2; cOffset++) {
-              const c = col - cOffset;
-              if (!reserved[row][c]) {
-                const bit = bitIdx < bitStream.length ? bitStream[bitIdx++] : 0;
-                const mask = ((row + c) % 2 === 0) ? 1 : 0;
-                grid[row][c] = bit ^ mask;
-              }
-            }
-          }
-          dir = -dir;
-        }
-
-        // Format info for ECC L (01), mask 0 (000) -> 0x77c4
-        const fmt = 0x77c4;
-        for (let i = 0; i < 15; i++) {
-          const bit = (fmt >> (14 - i)) & 1;
-          if (i < 6) grid[i][8] = bit;
-          else if (i < 8) grid[i + 1][8] = bit;
-          else grid[n - 15 + i][8] = bit;
-
-          if (i < 8) grid[8][n - 1 - i] = bit;
-          else if (i < 9) grid[8][15 - i] = bit;
-          else grid[8][14 - i] = bit;
-        }
-        return grid;
-      }
-
-      function toSvg(text) {
-        const grid = buildMatrix(text);
-        if (!grid) return '<span style="color:#111;font-size:10px;text-align:center;">URL too long</span>';
-        const n = grid.length;
-        const quiet = 2;
-        const total = n + quiet * 2;
-        let rects = '';
-        for (let r = 0; r < n; r++) {
-          for (let c = 0; c < n; c++) {
-            if (grid[r][c]) {
-              rects += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1"/>`;
-            }
-          }
-        }
-        return `<svg viewBox="0 0 ${total} ${total}" width="100%" height="100%" shape-rendering="crispEdges" fill="#000">${rects}</svg>`;
-      }
-
-      return { toSvg };
-    })();
-
     const connTag = document.getElementById('connTag');
     const qrStatus = document.getElementById('qrStatus');
-    const qrCameraBox = document.getElementById('qrCameraBox');
-    const qrViewerBox = document.getElementById('qrViewerBox');
+    const qrCameraImg = document.getElementById('qrCameraImg');
+    const qrViewerImg = document.getElementById('qrViewerImg');
     const urlCameraText = document.getElementById('urlCameraText');
     const urlViewerText = document.getElementById('urlViewerText');
 
@@ -648,24 +442,24 @@
         const res = await fetch('/api/network-info', { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const info = await res.json();
+
         const camUrl = info.cameraUrl || `${location.origin}/camera.html`;
         const viewUrl = info.viewerUrl || `${location.origin}/viewer.html`;
 
         urlCameraText.textContent = camUrl;
         urlViewerText.textContent = viewUrl;
-        qrCameraBox.innerHTML = OfflineQR.toSvg(camUrl);
-        qrViewerBox.innerHTML = OfflineQR.toSvg(viewUrl);
+
+        if (info.cameraQr) qrCameraImg.src = info.cameraQr;
+        if (info.viewerQr) qrViewerImg.src = info.viewerQr;
+
         connTag.textContent = `${info.ip}:${info.port}`;
         qrStatus.textContent = `LAN IP: ${info.ip}`;
       } catch (err) {
-        const fallbackOrigin = location.origin;
-        const camUrl = `${fallbackOrigin}/camera.html`;
-        const viewUrl = `${fallbackOrigin}/viewer.html`;
+        const camUrl = `${location.origin}/camera.html`;
+        const viewUrl = `${location.origin}/viewer.html`;
         urlCameraText.textContent = camUrl;
         urlViewerText.textContent = viewUrl;
-        qrCameraBox.innerHTML = OfflineQR.toSvg(camUrl);
-        qrViewerBox.innerHTML = OfflineQR.toSvg(viewUrl);
-        qrStatus.textContent = 'Using current host';
+        qrStatus.textContent = 'QR API unavailable; use Copy URL';
       }
     }
 
