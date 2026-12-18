@@ -1,5 +1,6 @@
 const express = require('express');
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const { Server } = require('socket.io');
 
@@ -9,7 +10,45 @@ const io = new Server(server, {
   maxHttpBufferSize: 5e6
 });
 
+const PORT = process.env.PORT || 3000;
+
+function getLanIp() {
+  const interfaces = os.networkInterfaces();
+  const candidates = [];
+
+  for (const name of Object.keys(interfaces)) {
+    const nets = interfaces[name] || [];
+    for (const net of nets) {
+      if (net.family === 'IPv4' && !net.internal) {
+        candidates.push({ name, address: net.address });
+      }
+    }
+  }
+
+  // Prefer typical private LAN ranges over virtual/APIPA addresses
+  const preferred = candidates.find(
+    (c) =>
+      c.address.startsWith('192.168.') ||
+      c.address.startsWith('10.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(c.address)
+  );
+
+  return preferred ? preferred.address : (candidates[0]?.address || 'localhost');
+}
+
 app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/api/network-info', (req, res) => {
+  const ip = getLanIp();
+  const baseUrl = `http://${ip}:${PORT}`;
+  res.json({
+    ip,
+    port: PORT,
+    baseUrl,
+    cameraUrl: `${baseUrl}/camera.html`,
+    viewerUrl: `${baseUrl}/viewer.html`
+  });
+});
 
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
@@ -68,7 +107,9 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = 3000;
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`HTTP Server running on http://192.168.1.3:${PORT}`);
+  const ip = getLanIp();
+  console.log(`HTTP Server running on http://${ip}:${PORT}`);
+  console.log(`Camera URL: http://${ip}:${PORT}/camera.html`);
+  console.log(`Viewer URL: http://${ip}:${PORT}/viewer.html`);
 });
